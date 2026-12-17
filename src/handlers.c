@@ -21,6 +21,10 @@ void output_toggle_hotkey_handler(device_t *state, hid_keyboard_report_t *report
     if (state->switch_lock)
         return;
 
+    /* Custom: with a shared monitor, the toggle key switches the monitor too (see custom.c) */
+    if (custom_toggle_hotkey(state))
+        return;
+
     state->active_output ^= 1;
     set_active_output(state, state->active_output);
 };
@@ -370,6 +374,9 @@ void handle_response_byte_msg(uart_packet_t *packet, device_t *state) {
 void handle_heartbeat_msg(uart_packet_t *packet, device_t *state) {
     uint16_t other_running_version = packet->data16[0];
 
+    /* Custom: remember the other board's version for the diagnostic log */
+    custom_other_version = other_running_version;
+
     /* Compile-time kill-switch: never kick off a cross-device firmware copy */
     if (DISABLE_FW_UPGRADE)
         return;
@@ -397,6 +404,7 @@ void handle_heartbeat_msg(uart_packet_t *packet, device_t *state) {
 
 /* Update output variable, set LED on/off and notify the other board so they are in sync. */
 void set_active_output(device_t *state, uint8_t new_output) {
+    uint8_t old_output = state->active_output;
     state->active_output = new_output;
     restore_leds(state);
     send_value(new_output, OUTPUT_SELECT_MSG);
@@ -404,4 +412,7 @@ void set_active_output(device_t *state, uint8_t new_output) {
     /* If we were holding a key down and drag the mouse to another screen, the key gets stuck.
        Changing outputs = no more keypresses on the previous system. */
     release_all_keys(state);
+
+    /* Custom: shared Caps Lock (see custom.c) */
+    custom_after_output_change(state, old_output, new_output);
 }

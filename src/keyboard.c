@@ -23,6 +23,26 @@ hotkey_combo_t hotkeys[] = {
      .pass_to_os     = false,
      .action_handler = &output_toggle_hotkey_handler},
 
+    /* Custom: Right Ctrl + arrows = previous / next virtual desktop / overview,
+       translated for the active output's OS (see custom.c) */
+    {.modifier       = KEYBOARD_MODIFIER_RIGHTCTRL,
+     .keys           = {HID_KEY_ARROW_LEFT},
+     .key_count      = 1,
+     .pass_to_os     = false,
+     .action_handler = &desktop_left_hotkey_handler},
+
+    {.modifier       = KEYBOARD_MODIFIER_RIGHTCTRL,
+     .keys           = {HID_KEY_ARROW_RIGHT},
+     .key_count      = 1,
+     .pass_to_os     = false,
+     .action_handler = &desktop_right_hotkey_handler},
+
+    {.modifier       = KEYBOARD_MODIFIER_RIGHTCTRL,
+     .keys           = {HID_KEY_ARROW_UP},
+     .key_count      = 1,
+     .pass_to_os     = false,
+     .action_handler = &overview_hotkey_handler},
+
     /* Pressing right ALT + right CTRL toggles the slow mouse mode */
     {.modifier       = KEYBOARD_MODIFIER_RIGHTALT | KEYBOARD_MODIFIER_RIGHTCTRL,
      .keys           = {},
@@ -313,8 +333,15 @@ void process_keyboard_report(uint8_t *raw_report, int length, uint8_t itf, hid_i
 
     extract_kbd_data(raw_report, length, itf, iface, &new_report);
 
+    /* Custom: wake both hosts after an idle period */
+    custom_on_input(state);
+
     /* Update the keyboard state for this device */
     update_kbd_state(state, &new_report, itf);
+
+    /* Custom: log markers, Right Ctrl + 0..9 (see custom.c) */
+    if (custom_keyboard_marker(state, &new_report))
+        return;
 
     /* Check if any hotkey was pressed */
     hotkey = check_all_hotkeys(&new_report, state);
@@ -365,6 +392,10 @@ void process_consumer_report(uint8_t *raw_report, int length, uint8_t itf, hid_i
         for (int i = 0; i < data_len && i < CONSUMER_CONTROL_LENGTH; i++)
             new_report[i] = data[i];
     }
+
+    /* Custom: consumer-control key used as the toggle key (see custom.c) */
+    if (custom_consumer_filter(state, (uint16_t *)new_report))
+        return;
 
     if (CURRENT_BOARD_IS_ACTIVE_OUTPUT) {
         send_consumer_control(new_report, state);
