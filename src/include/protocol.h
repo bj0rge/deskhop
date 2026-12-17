@@ -36,6 +36,9 @@ enum packet_type_e {
     PROXY_PACKET_MSG     = 23,
     REQUEST_BYTE_MSG     = 24,
     RESPONSE_BYTE_MSG    = 25,
+    MONITOR_OWNER_MSG    = 26, /* Custom: which output the shared monitor shows */
+    LOG_MSG              = 27, /* Custom: log line chunk (board B -> board A) */
+    WAKE_MSG             = 28, /* Custom: wake the other board's host */
 };
 
 typedef enum {

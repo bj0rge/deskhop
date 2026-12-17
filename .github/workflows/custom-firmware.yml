@@ -1,0 +1,91 @@
+# Build and release of the custom firmware.
+#  - Pull request to custom: build, firmware in the PR's "firmware" artifact.
+#  - Push to custom (merged PR): build, then automatic release if VERSION_MINOR
+#    has no v0.XX-custom tag yet. Otherwise, nothing more.
+#  - "Run workflow" button (Actions tab): same thing on demand, on custom.
+#  - v*-custom tag pushed manually: release on that tag.
+name: Custom firmware
+
+on:
+  push:
+    branches: [custom]
+    tags: ['v*-custom']
+  pull_request:
+    branches: [custom]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi dosfstools
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Version
+        id: version
+        run: |
+          V=$(grep -oP 'set\(VERSION_MINOR \K[0-9]+' CMakeLists.txt)
+          echo "minor=$V" >> "$GITHUB_OUTPUT"
+          echo "tag=v0.$V-custom" >> "$GITHUB_OUTPUT"
+          echo "Version 0.$V"
+
+      - name: Web config page
+        working-directory: webconfig
+        run: make
+
+      - name: DESKHOP disk image
+        working-directory: disk
+        run: ./create.sh
+
+      - name: Standard firmware
+        run: |
+          cmake -S . -B build
+          cmake --build build
+
+      - name: Diagnostic firmware (with log)
+        run: |
+          cmake -S . -B build-debug -DDH_DEBUG=ON
+          cmake --build build-debug
+
+      - name: Naming
+        run: |
+          mkdir dist
+          cp build/deskhop.uf2       "dist/deskhop-custom-v0.${{ steps.version.outputs.minor }}.uf2"
+          cp build-debug/deskhop.uf2 "dist/deskhop-custom-v0.${{ steps.version.outputs.minor }}-logs.uf2"
+          ls -l dist
+
+      - name: Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: dist/*.uf2
+
+      # Merge into custom or manual run: release if this version has no tag yet
+      - name: Automatic release
+        if: github.ref == 'refs/heads/custom' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then
+            echo "Tag $TAG already exists: no release. Bump VERSION_MINOR to publish a new one."
+            exit 0
+          fi
+          gh release create "$TAG" dist/*.uf2 --target "$GITHUB_SHA" --title "$TAG" --generate-notes
+          echo "Release $TAG published."
+
+      # Tag pushed manually
+      - name: Release on manual tag
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.uf2
+          generate_release_notes: true

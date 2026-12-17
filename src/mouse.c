@@ -272,6 +272,10 @@ void do_screen_switch(device_t *state, int direction) {
     if (state->switch_lock || state->gaming_mode)
         return;
 
+    /* Custom: shared monitor layout (see custom.c) */
+    if (custom_screen_switch(state, direction))
+        return;
+
     /* We want to jump in the direction of the other computer */
     if (output->pos != direction) {
         if (output->screen_index == 1) { /* We are at the border -> switch outputs */
@@ -357,6 +361,20 @@ void process_mouse_report(uint8_t *raw_report, int len, uint8_t itf, hid_interfa
     /* Interpret the mouse HID report, extract and save values we need. */
     extract_report_values(raw_report, len, state, &values, iface);
 
+    /* Custom: wake both hosts after an idle period */
+    custom_on_input(state);
+
+    /* Custom: mouse gestures (see custom.c) */
+    if (custom_mouse_filter(state, &values)) {
+        /* Gesture button released without the wheel: replay a normal click */
+        mouse_values_t click = {.buttons = state->mouse_buttons | GESTURE_BUTTON};
+        mouse_report_t press = create_mouse_report(state, &click);
+        click.buttons = state->mouse_buttons;
+        mouse_report_t release = create_mouse_report(state, &click);
+        output_mouse_report(&press, state);
+        output_mouse_report(&release, state);
+    }
+
     /* If nothing changed, don't send a report. This prevents composite keyboards
        (e.g. QMK) that expose a mouse HID interface from generating spurious
        absolute position reports when they send zero-movement mouse reports during
@@ -369,6 +387,10 @@ void process_mouse_report(uint8_t *raw_report, int len, uint8_t itf, hid_interfa
 
     /* Calculate and update mouse pointer movement. */
     enum screen_pos_e switch_direction = update_mouse_position(state, &values);
+    custom_log_mouse(state, &values);
+
+    /* Custom: relative mouse while the shared monitor shows macOS (see custom.c) */
+    state->relative_mouse = custom_mouse_relative(state);
 
     /* Create the report for the output PC based on the updated values */
     mouse_report_t report = create_mouse_report(state, &values);
